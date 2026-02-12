@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
+import { success, z } from "zod";
 
 const server = new McpServer({
   name: "Dmedida",
@@ -157,6 +157,127 @@ server.registerTool(
         },
       ],
     };
+  },
+);
+
+server.registerTool(
+  "generate-diagnostic-word",
+  {
+    description:
+      "Generates a Word diagnostic report from the JSON structure using the Python templating pipeline.",
+    inputSchema: z.object({
+      jsonData: z
+        .string()
+        .describe("The JSON string from build-diagnostic-json"),
+      templatePath: z
+        .string()
+        .default(".\\plantillas\\IDT-PLANTILLA-2026.docx")
+        .describe("Path to the Word template file"),
+      outputDir: z
+        .string()
+        .describe("Directory where the Word file will be saved"),
+    }),
+  },
+  async (input) => {
+    const fs = require("fs").promises;
+    const path = require("path");
+    const { exec } = require("child_process");
+    const { promisify } = require("util");
+    const execAsync = promisify(exec);
+
+    try {
+      const baseDir = process.cwd();
+      const templatePath = path.join(
+        baseDir,
+        "plantillas",
+        "IDT-PLANTILLA-2026.docx",
+      );
+      const scriptPath = path.join(baseDir, "scripts", "main-nodes.py");
+      const outputDir = input.outputDir || path.join(baseDir, "output");
+      const tempJsonPath = path.join(
+        outputDir,
+        `idt-user-temp-${Date.now()}.json`,
+      );
+
+      const templateExists = await fs
+        .access(templatePath)
+        .then(() => true)
+        .catch(() => false);
+      const scriptExists = await fs
+        .access(scriptPath)
+        .then(() => true)
+        .catch(() => false);
+
+      if (!templateExists) {
+        throw new Error(`Template not found at: ${templatePath}`);
+      }
+      if (!scriptExists) {
+        throw new Error(`Python script not found at: ${scriptPath}`);
+      }
+
+      // Crear directorio de salida si no existe
+      await fs.mkdir(outputDir, { recursive: true });
+      // Guardar el JSON temporalmente
+      await fs.writeFile(tempJsonPath, input.jsonData, "utf-8");
+
+      // Puede ser python o python3
+      const pythonCommand = `python -c "
+      import sys
+      sys.path.insert(0, '${path.dirname(scriptPath)}')
+      from ${path.basename(scriptPath, ".py")} import generate_doc_from_json
+
+      result = generate_doc_from_json(
+          '${tempJsonPath}',
+          '${templatePath}',
+          '${outputDir}'
+      )
+      print(result)
+      "`;
+
+      const { stdout, stderr } = await execAsync(pythonCommand);
+      await fs.unlink(tempJsonPath).catch(() => {}); // Limpiar archivo temporal
+
+      if (stderr && !stderr.includes("[WARM]")) {
+        console.error("Python stderr:", stderr);
+      }
+
+      const outputPath = stdout.trim();
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                success: true,
+                message: "Word diagnostic report generated successfully",
+                outputPath: outputPath,
+                templateUsed: templatePath,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    } catch (error) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                success: false,
+                error: error.message,
+                stack: error.stack,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
   },
 );
 
