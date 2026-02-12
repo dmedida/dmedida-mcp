@@ -3,22 +3,26 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 const server = new McpServer({
-  name: "Demo",
+  name: "Dmedida",
   version: "1.0.0",
 });
 
-server.tool(
+// Solo para hacer pruebas simples
+server.registerTool(
   "fetch-weather",
-  "Tool to fetch weather of a city",
   {
-    city: z.string().describe("City name"),
+    description: "Tool to fetch weather of a city",
+    inputSchema: z.object({
+      city: z.string().describe("City name"),
+      country: z.string().describe("The country of the city"),
+    }),
   },
-  async ({ city }) => {
+  async ({ city, country }) => {
     return {
       content: [
         {
           type: "text",
-          text: `El clima de ${city} es soleado`,
+          text: `El clima de ${city} es húmedo y el ${country} es grande`,
         },
       ],
     };
@@ -36,13 +40,32 @@ server.registerTool(
       clientName: z.string().describe("Client name"),
       clientDirection: z.string().describe("Client address/direction"),
       clientRuc: z.string().describe("Client RUC number"),
-      clientReference: z.string().describe("Client reference"),
+      clientReference: z.string().describe("Client reference about direction"),
       clientCotization: z.string().describe("Cotization number or reference"),
       devices: z
         .array(
           z.object({
-            type: z.string().describe("Device type (e.g., 'Indicador')"),
-            mark: z.string().describe("Device brand/manufacturer"),
+            type: z
+              .union([
+                z.enum([
+                  "Indicador",
+                  "Sonda",
+                  "Sensor de pH",
+                  "Sensor de CE",
+                  "Sensor de OD",
+                  "Sensor de ORP",
+                  "Sensor de Temp",
+                  "Sensor de HR",
+                  "Sensor de Temp y HR",
+                  "Sensor de Turbidez",
+                  "Sensor de Cloro",
+                ]),
+                z.string(),
+              ])
+              .describe("Device type (e.g., 'Indicador')"),
+            mark: z
+              .union([z.enum(["HANNA", "HACH", "YSI", "HOBO"]), z.string()])
+              .describe("Device brand/manufacturer"),
             model: z.string().describe("Device model"),
             sn: z.string().describe("Serial number"),
             uncer: z.number().describe("Uncertainty value"),
@@ -65,7 +88,10 @@ server.registerTool(
         .array(
           z.object({
             parameter: z
-              .string()
+              .union([
+                z.enum(["pH", "CE", "OD", "ORP", "Temp", "HR", "NTU", "Cloro"]),
+                z.string(),
+              ])
               .describe("Parameter being measured (e.g., 'pH')"),
             patron: z.string().describe("Standard/reference value"),
             measure: z.string().describe("Measured value"),
